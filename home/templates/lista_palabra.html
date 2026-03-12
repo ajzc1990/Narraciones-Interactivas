@@ -1,0 +1,61 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+    <link rel="stylesheet" href="{% static 'css/general.css' %}">
+</head>
+<body>
+     <nav class="nav">
+                <a href="{% url 'inicio' %}">Inicio</a>
+                <a href="{% url 'lista_usuarios' %}">Lista de Usuarios</a>
+                <!-- <a href="{% url 'lista_localidades' %}">Lista de Localidades</a>
+                <a href="{% url 'lista_departamentos' %}">Lista de Departamentos</a>
+                <a href="{% url 'lista_provincias' %}">Lista de Provincias</a> -->
+                <a href="{% url 'lista_jardines' %}">Lista de Jardines</a>
+                <a href="{% url 'lista_sesiones' %}">Sesiones</a></li>
+                <a href="{% url 'lista_sesion_cuento' %}">Sesión - Cuento</a>
+                <a href="{% url 'lista_cuento' %}">Cuento</a>
+                <a href="{% url 'lista_palabra' %}">Palabras</a>
+                <a href="{% url 'lista_pictograma' %}">Pictogramas</a>
+                <a href="{% url 'lista_reporte_general' %}">Reportes</a>
+            <!-- Añade más enlaces si quieres -->
+        
+        </nav>
+    {% block content %}
+<h2>Lista de Palabras</h2>
+<a href="{% url 'nueva_palabra' %}">Agregar nueva palabra</a>
+<table border="1" cellpadding="5">
+    <thead>
+        <tr>
+            <th>ID</th>
+            <th>Descripción</th>
+            <th>Onda de voz</th>
+            <th>Resultado esperado</th>
+            <th>Acciones</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for palabra in palabras %}
+        <tr>
+            <td>{{ palabra.id_palabra }}</td>
+            <td>{{ palabra.descripcion }}</td>
+            <td>{{ palabra.onda_voz }}</td>
+            <td>{{ palabra.resultado_esperado }}</td>
+            <td>
+                <a href="{% url 'editar_palabra' palabra.pk %}">Editar</a> |
+                <a href="{% url 'borrar_palabra' palabra.pk %}">Borrar</a>
+            </td>
+        </tr>
+        {% empty %}
+        <tr>
+            <td colspan="5">No hay palabras registradas.</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endblock %}
+</body>
+</html>

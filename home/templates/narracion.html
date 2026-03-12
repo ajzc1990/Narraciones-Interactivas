@@ -1,0 +1,17 @@
+<h1>Narrar un cuento</h1>
+<form method="post" enctype="multipart/form-data">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <button type="submit">Subir y narrar</button>
+</form>
+
+{% if texto %}
+  <h2>Texto transcripto:</h2>
+  <p>{{ texto }}</p>
+  <h3>Pictogramas relacionados:</h3>
+  <div>
+    {% for p in pictogramas %}
+      <img src="{{ p.img_url }}" alt="{{ p.descripcion }}" width="100" />
+    {% endfor %}
+  </div>
+{% endif %}

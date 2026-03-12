@@ -1,0 +1,34 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>{{ scene.title }}</title>
+    <style>
+        .card { border: 1px solid #ccc; padding: 20px; margin: 20px; border-radius: 8px; }
+        .options-container a { display: block; margin: 10px 0; padding: 10px; background-color: #007bff; color: white; text-decoration: none; border-radius: 5px; }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h2>{{ scene.title }}</h2>
+        <p>{{ scene.text | linebreaks }}</p>
+        
+        {% if scene.options.all %}
+            <h3>Elige tu camino:</h3>
+            <div class="options-container">
+                {% for option in scene.options.all %}
+                    <a href="{% url 'narrativas:choice' scene.id option.id %}">
+                        {{ option.choice_text }}
+                    </a>
+                {% endfor %}
+            </div>
+        {% else %}
+            <p>— FIN DE LA HISTORIA —</p>
+            <a href="{% url 'narrativas:inicio' %}">
+                Volver a empezar
+            </a>
+        {% endif %}
+    </div>
+</body>
+</html>

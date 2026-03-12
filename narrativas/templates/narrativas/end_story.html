@@ -1,0 +1,25 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Fin de la Narración</title>
+    <style>
+        .card { border: 1px solid #ccc; padding: 20px; margin: 20px; border-radius: 8px; text-align: center; }
+        .btn-restart { display: inline-block; padding: 10px 20px; background-color: #28a745; color: white; text-decoration: none; border-radius: 5px; margin-top: 15px; }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h1>¡FIN DE LA HISTORIA!</h1>
+        
+        <p>Has llegado al final de este camino.</p>
+        
+        <p><strong>{{ message }}</strong></p>
+        
+        <a href="{% url 'narrativas:inicio' %}" class="btn-restart">
+            Volver a empezar desde el principio
+        </a>
+    </div>
+</body>
+</html>

@@ -1,0 +1,239 @@
+{% load static %}
+{% load humanize %} 
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Narración Interactiva - {{ cuento.titulo }}</title>
+</head>
+<body>
+    <div id="narracion-container">
+        <h1>Cuento: {{ cuento.titulo }}</h1>
+        <p>{{ cuento.texto | linebreaks }}</p> 
+
+        <div id="controles">
+            <button id="btn-grabar" onclick="startRecognition()">Iniciar Grabación (B1)</button>
+            <button id="btn-finalizar" onclick="stopRecognition()" disabled>Finalizar (B2)</button>
+            <button id="btn-abandonar" onclick="abandonarSesion()">Abandonar (B3)</button>
+        </div>
+
+        <div id="proyeccion">
+            <h2>Pictograma Actual:</h2>
+            <img id="pictograma-img" src="{% static 'default/placeholder.png' %}" alt="Pictograma" style="width: 250px; height: 250px; border: 3px solid #007bff; object-fit: cover;">
+            <p id="estado-voz">Estado: Esperando inicio...</p>
+            <p id="ultima-palabra">Última palabra reconocida:</p>
+        </div>
+    </div>
+
+    <script>
+        // 1. INYECCIÓN SEGURA DE CONFIGURACIÓN DE DJANGO (CORREGIDO)
+        // La variable config_json viene de la vista de Python
+        const CONFIG_JSON_RAW = '{{ config_json | escapejs | safe }}'; 
+        const DYNAMIC_CONFIG = JSON.parse(CONFIG_JSON_RAW || '{}'); 
+        
+        const cuentoId = DYNAMIC_CONFIG.cuento_id;
+        const API_URL = DYNAMIC_CONFIG.api_url;
+        const FINALIZAR_URL = DYNAMIC_CONFIG.finalizar_url;
+
+        // 2. VARIABLES GLOBALES DE JAVASCRIPT
+        let registroSincronizacion = [];
+        let recognition;
+        let isRecording = false; 
+        let mediaRecorder;
+        let audioChunks = [];
+        let startTime; 
+        
+        // --- UTILIDAD CSRF ---
+        function getCookie(name) {
+            let cookieValue = null;
+            if (document.cookie && document.cookie !== '') {
+                const cookies = document.cookie.split(';');
+                for (let i = 0; i < cookies.length; i++) {
+                    const cookie = cookies[i].trim();
+                    if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                        cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                        break;
+                    }
+                }
+            }
+            return cookieValue;
+        }
+
+        // --- LÓGICA DE BÚSQUEDA Y PROYECCIÓN ---
+        function buscarPictograma(palabra) {
+            // Reemplaza el placeholder en la URL de la API
+            const url = API_URL.replace('PALABRA_PLACEHOLDER', palabra.toLowerCase());
+            
+            fetch(url)
+                .then(response => response.json())
+                .then(data => {
+                    const tiempoActual = Date.now(); 
+                    
+                    if (data.encontrado) {
+                        document.getElementById('pictograma-img').src = data.url;
+                        document.getElementById('estado-voz').textContent = `Estado: Pictograma proyectado.`;
+                        document.getElementById('ultima-palabra').textContent = `Última palabra reconocida: ${data.palabra}`;
+                        
+                        // Registra el evento de sincronización exitoso
+                        registroSincronizacion.push({
+                            palabra: data.palabra,
+                            url_pictograma: data.url,
+                            tiempo: tiempoActual,
+                            exitoso: true
+                        });
+                        
+                    } else {
+                        // Flujo Alterno 2a: Palabra no encontrada
+                        document.getElementById('estado-voz').textContent = `Estado: Error. Palabra "${palabra}" no reconocida.`;
+                         
+                         // Registra el evento de sincronización fallido
+                         registroSincronizacion.push({
+                            palabra: palabra,
+                            url_pictograma: null,
+                            tiempo: tiempoActual,
+                            exitoso: false
+                        });
+                    }
+                })
+                .catch(error => console.error('Error en la API de búsqueda:', error));
+        }
+
+        // --- CONTROL DE GRABACIÓN Y RECONOCIMIENTO ---
+        
+        function startRecognition() {
+            if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+                alert("Tu navegador no soporta el reconocimiento de voz (Web Speech API).");
+                return;
+            }
+            
+            // 1. INICIAR RECONOCIMIENTO DE VOZ (para texto/pictogramas)
+            recognition = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+            recognition.lang = 'es-ES'; 
+            recognition.interimResults = false; 
+            recognition.continuous = true; 
+
+            recognition.onresult = function(event) {
+                const transcript = event.results[event.results.length - 1][0].transcript.trim();
+                const palabras = transcript.split(/\s+/);
+                
+                palabras.forEach(palabra => {
+                    if (palabra) {
+                        buscarPictograma(palabra);
+                    }
+                });
+            };
+            
+            recognition.onend = function() {
+                if (isRecording) {
+                    recognition.start(); // Reinicia la escucha si la grabación de audio sigue activa
+                } else {
+                    document.getElementById('estado-voz').textContent = "Estado: Escucha de voz finalizada.";
+                }
+            };
+            
+            recognition.start();
+
+            // 2. INICIAR GRABACIÓN DE AUDIO (para el archivo subido)
+            navigator.mediaDevices.getUserMedia({ audio: true })
+                .then(stream => {
+                    mediaRecorder = new MediaRecorder(stream);
+                    audioChunks = [];
+                    
+                    mediaRecorder.ondataavailable = event => {
+                        audioChunks.push(event.data);
+                    };
+
+                    mediaRecorder.onstart = () => {
+                        startTime = Date.now();
+                        isRecording = true;
+                        document.getElementById('estado-voz').textContent = "Estado: Grabando y escuchando...";
+                        document.getElementById('btn-grabar').disabled = true;
+                        document.getElementById('btn-finalizar').disabled = false;
+                    };
+
+                    mediaRecorder.onstop = () => {
+                        const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+                        const duration = Math.floor((Date.now() - startTime) / 1000); 
+                        
+                        // Llama a la función de guardado con el Blob y la duración
+                        guardarSesionDatos(audioBlob, duration);
+                        
+                        // Detiene la transmisión (libera el micrófono)
+                        stream.getTracks().forEach(track => track.stop()); 
+                    };
+
+                    mediaRecorder.start();
+                })
+                .catch(err => {
+                    // Manejo de errores de micrófono/permiso
+                    document.getElementById('estado-voz').textContent = `Error de micrófono/permiso: ${err.name}`;
+                    console.error('Error al acceder al micrófono:', err);
+                });
+        }
+
+        function stopRecognition() {
+            // Detener la Web Speech API
+            if (recognition) {
+                isRecording = false; 
+                recognition.stop();
+            }
+            
+            // Detener el MediaRecorder (disparará el evento onstop y el guardado)
+            if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+                mediaRecorder.stop();
+            } else {
+                guardarSesionDatos(null, 0); 
+            }
+        }
+        
+        function abandonarSesion() {
+            if (recognition) recognition.stop();
+            if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+
+            isRecording = false;
+            alert("Sesión abandonada. No se guardarán los datos de la lectura.");
+            window.location.href = '/'; // Redirigir al inicio
+        }
+        
+        // --- LÓGICA DE GUARDADO (POST) ---
+        function guardarSesionDatos(audioBlob, duration) {
+            document.getElementById('estado-voz').textContent = "Estado: Preparando subida de datos...";
+            
+            const formData = new FormData();
+            
+            if (audioBlob) {
+                formData.append('audio_file', audioBlob, `narracion_${cuentoId}_${Date.now()}.webm`);
+            }
+            
+            const metadata = {
+                cuento_id: cuentoId,
+                duracion_seg: duration,
+                sincronizacion: registroSincronizacion
+            };
+            formData.append('metadata', JSON.stringify(metadata));
+
+            fetch(FINALIZAR_URL, {
+                method: 'POST',
+                headers: {
+                    'X-CSRFToken': getCookie('csrftoken') 
+                },
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.status === 'success') {
+                    document.getElementById('estado-voz').textContent = "Estado: Datos y audio guardados exitosamente. ID Sesión: " + data.sesion_id;
+                } else {
+                    document.getElementById('estado-voz').textContent = `Error al guardar: ${data.error}`;
+                }
+            })
+            .catch(error => {
+                document.getElementById('estado-voz').textContent = "Estado: Error de red/servidor al guardar datos.";
+                console.error('Error al guardar la sesión:', error);
+            });
+        }
+
+    </script>
+</body>
+</html>
